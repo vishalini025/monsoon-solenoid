@@ -35,3 +35,14 @@ Original single-screen 2D platformer built with HTML5 Canvas (`960 × 540` logic
 | 5 | **Victory check & single result** | `checkVictory()` near win (`5/6`), `0` hearts, valid clear (`6/6`, `activations >= 3`), `resultShown` guard | **PASS** |
 | 6 | **Three consecutive restarts** | Simulated 3 resets confirming `sequenceStep`, `activations`, `hearts`, `resultShown`, and `hazardPhase` restore cleanly | **PASS** (`ALL REGRESSION CHECKS PASSED`) |
 | 7 | **Live Chrome DevTools walkthrough** | Browser subagent | **UNRUN** — Chrome remote debugging (`chrome://inspect/#remote-debugging`) is not enabled in this environment. |
+
+## Static Release Notes (G1701)
+
+- **Relative paths**: `G1701/index.html` loads `style.css` and `game.js` using relative paths only, so the `G1701/` folder runs standalone from any static server or clean copy.
+- **Debug overlays removed**: Removed the `PTR x, y` pointer coordinate debug readout from the footer bar.
+- **Playable objective**: Complete both stages in hillside paddy sluices by actuating pin-locks on the beat (`E` / `S` / `↓` / `F` / `Enter` or click) while avoiding overflowing monsoon runoff.
+  - **Level 1 (Guided Starter)**: Actuate **4** highlighted solenoids (`S1`–`S4`) on the beat while runoff surges stay inactive. Click **Next Level** to advance.
+  - **Level 2 (Multi-Node Surge)**: Actuate **6** highlighted solenoids (`S1`–`S5`) on the beat while every 3rd activation reverses adjacent conveyors and overflowing monsoon runoff cycles through `warning → active → recovery`.
+- **AI assistance & team changes**: Initial scaffold, responsive `960 × 540` canvas layout, layered paddy-sluice scene art, unified keyboard/pointer controls, Level 1 & Level 2 state machines, reduced-motion support, Web Audio cues, and verification logs were built iteratively with AI pair-programming assistance.
+- **Open issues**:
+  - Live automated Chrome DevTools walkthrough remains unrun in this environment because remote debugging (`chrome://inspect/#remote-debugging`) is disabled. Manual browser playtest is recommended before final deployment.
