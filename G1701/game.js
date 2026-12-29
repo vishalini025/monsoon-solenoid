@@ -645,7 +645,7 @@
       : `You mastered both hillside paddy sluice stages!<br/>` +
         `Score: <strong>${state.score}</strong> · Time: <strong>${state.elapsed.toFixed(1)}s</strong>.<br/>` +
         `Press <strong>R</strong> or click <strong>Retry</strong> to replay Level ${state.level}.`;
-    startBtn.textContent = "Retry";
+    startBtn.textContent = hasNext ? "Retry" : "Play Again";
     if (nextBtn) nextBtn.hidden = !hasNext;
     overlay.classList.add("visible");
     statusText.textContent = hasNext
@@ -1298,7 +1298,8 @@
   startBtn.addEventListener("click", () => {
     ensureAudio();
     overlay.classList.remove("visible");
-    resetGame(state.level);
+    const targetLevel = startBtn.textContent === "Play Again" ? 1 : state.level;
+    resetGame(targetLevel);
   });
 
   if (nextBtn) {
