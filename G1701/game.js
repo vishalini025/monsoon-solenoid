@@ -213,6 +213,8 @@
     bannerTimer: 0,
     shake: 0,
     time: 0,
+    starterStage: true,
+    firstHintDone: false,
   };
 
   function resetGame() {
@@ -226,13 +228,15 @@
     state.targetId = 0;
     state.sequenceStep = 0;
     state.beatPhase = 0;
-    state.beatSpeed = 0.9;
-    state.runoffTimer = 1.6;
-    state.runoffLevel = 0.1;
+    state.beatSpeed = 0.85;
+    state.runoffTimer = 2.4;
+    state.runoffLevel = 0.04;
     state.floodBalls = [];
-    state.bannerText = "ACTUATE S1!";
-    state.bannerTimer = 1.4;
+    state.bannerText = "STARTER: PULSE S1";
+    state.bannerTimer = 1.6;
     state.shake = 0;
+    state.starterStage = true;
+    state.firstHintDone = false;
 
     player.x = 466;
     player.y = 440;
@@ -319,6 +323,9 @@
 
       state.activations += 1;
       state.sequenceStep += 1;
+      if (!state.firstHintDone) {
+        state.firstHintDone = true;
+      }
       state.combo = Math.min(8, state.combo + (onBeat ? 1 : 0));
       const pts = (onBeat ? 150 : 100) * state.combo;
       state.score += pts;
@@ -350,6 +357,11 @@
       if (state.sequenceStep % 4 === 0) {
         state.wave += 1;
         state.beatSpeed = Math.min(1.65, state.beatSpeed + 0.12);
+        if (state.starterStage) {
+          state.starterStage = false;
+          showBanner("MONSOON RUNOFF ACTIVE!", 1.5);
+          statusText.textContent = "Starter complete! Now avoid overflowing monsoon runoff.";
+        }
       }
 
       pickNextTarget();
@@ -525,11 +537,13 @@
       tryPulseSolenoid();
     }
 
-    // Runoff spawner
-    state.runoffTimer -= dt;
-    if (state.runoffTimer <= 0) {
-      spawnRunoff();
-      state.runoffTimer = Math.max(1.15, 2.8 - state.wave * 0.22);
+    // Runoff spawner (kept inactive during the calm guided starter stage)
+    if (!state.starterStage) {
+      state.runoffTimer -= dt;
+      if (state.runoffTimer <= 0) {
+        spawnRunoff();
+        state.runoffTimer = Math.max(1.15, 2.8 - state.wave * 0.22);
+      }
     }
 
     // Update runoff surges
@@ -573,18 +587,34 @@
   }
 
   function drawBackground() {
+    // Low-contrast misty monsoon sky so foreground objects pop clearly
     const sky = ctx.createLinearGradient(0, 0, 0, H);
-    sky.addColorStop(0, "#0b1e20");
-    sky.addColorStop(0.55, "#143530");
-    sky.addColorStop(1, "#0d211d");
+    sky.addColorStop(0, "#102124");
+    sky.addColorStop(0.45, "#193536");
+    sky.addColorStop(1, "#122624");
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, W, H);
 
-    // Distant terraced hillside silhouettes
+    // Soft monsoon cloud bands
+    ctx.fillStyle = "rgba(180, 215, 218, 0.06)";
+    ctx.beginPath();
+    ctx.ellipse(210, 82, 220, 34, 0, 0, Math.PI * 2);
+    ctx.ellipse(690, 68, 250, 38, 0, 0, Math.PI * 2);
+    ctx.ellipse(480, 118, 190, 24, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Distant stone aqueduct silhouette (low contrast)
+    ctx.fillStyle = "rgba(22, 46, 44, 0.65)";
+    ctx.fillRect(0, 150, W, 18);
+    for (let x = 36; x < W; x += 120) {
+      ctx.fillRect(x, 168, 22, 160);
+    }
+
+    // Muted terraced paddy hills with subtle calm water shimmer
     const hills = [
-      { y: 170, color: "rgba(22, 62, 52, 0.55)", amp: 22 },
-      { y: 265, color: "rgba(18, 52, 43, 0.68)", amp: 18 },
-      { y: 360, color: "rgba(14, 42, 35, 0.82)", amp: 14 },
+      { y: 192, color: "rgba(24, 56, 50, 0.58)", sheen: "rgba(130, 200, 195, 0.08)", amp: 14 },
+      { y: 278, color: "rgba(20, 48, 42, 0.68)", sheen: "rgba(130, 200, 195, 0.07)", amp: 12 },
+      { y: 368, color: "rgba(16, 40, 35, 0.78)", sheen: "rgba(130, 200, 195, 0.06)", amp: 10 },
     ];
     for (const h of hills) {
       ctx.fillStyle = h.color;
@@ -596,17 +626,28 @@
       ctx.lineTo(W, H);
       ctx.closePath();
       ctx.fill();
+
+      // Subtle paddy water reflection strip
+      ctx.fillStyle = h.sheen;
+      ctx.fillRect(0, h.y + 8, W, 10);
     }
 
-    // Subtle rain
-    ctx.strokeStyle = "rgba(148, 215, 240, 0.22)";
-    ctx.lineWidth = 1.2;
+    // Subtle atmospheric rain behind playable objects
+    ctx.strokeStyle = "rgba(160, 215, 232, 0.16)";
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
     for (const r of rain) {
       ctx.moveTo(r.x, r.y);
       ctx.lineTo(r.x - r.len * 0.14, r.y + r.len);
     }
     ctx.stroke();
+
+    // Soft mist band to further separate background from usable foreground
+    const mist = ctx.createLinearGradient(0, 160, 0, H);
+    mist.addColorStop(0, "rgba(195, 228, 224, 0.05)");
+    mist.addColorStop(1, "rgba(195, 228, 224, 0)");
+    ctx.fillStyle = mist;
+    ctx.fillRect(0, 160, W, H - 160);
   }
 
   function drawTerraces() {
@@ -839,6 +880,47 @@
     ctx.restore();
   }
 
+  function drawFirstHint() {
+    if (!state.running || state.firstHintDone) return;
+    const s = solenoids[state.targetId];
+    if (!s) return;
+
+    const bob = Math.sin(state.time * 5) * 5;
+    const x = s.x;
+    const y = s.y - 114 + bob;
+
+    ctx.save();
+    // Pill badge
+    const label = "Press E / ↓ or click";
+    ctx.font = "bold 12px Segoe UI, sans-serif";
+    const padX = 10;
+    const w = ctx.measureText(label).width + padX * 2;
+    const h = 24;
+
+    ctx.fillStyle = "rgba(8, 17, 15, 0.88)";
+    ctx.strokeStyle = "#4ade80";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(x - w / 2, y - h / 2, w, h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#ecfdf5";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, x, y);
+
+    // Small downward arrow
+    ctx.fillStyle = "#4ade80";
+    ctx.beginPath();
+    ctx.moveTo(x - 6, y + h / 2);
+    ctx.lineTo(x + 6, y + h / 2);
+    ctx.lineTo(x, y + h / 2 + 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
   function render() {
     ctx.save();
     if (state.shake > 0) {
@@ -854,6 +936,7 @@
     drawRunoff();
     drawPlayer();
     drawParticles();
+    drawFirstHint();
     drawBeatBar();
     drawBanner();
 
