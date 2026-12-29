@@ -1,0 +1,841 @@
+(() => {
+  "use strict";
+
+  const canvas = document.getElementById("gameCanvas");
+  const ctx = canvas.getContext("2d");
+
+  const startBtn = document.getElementById("startBtn");
+  const overlay = document.getElementById("overlay");
+  const overlayTitle = document.getElementById("overlayTitle");
+  const overlayDesc = document.getElementById("overlayDesc");
+  const statusText = document.getElementById("statusText");
+
+  const scoreVal = document.getElementById("scoreVal");
+  const comboVal = document.getElementById("comboVal");
+  const pulseCountVal = document.getElementById("pulseCountVal");
+  const waveVal = document.getElementById("waveVal");
+  const heartsVal = document.getElementById("heartsVal");
+
+  const W = canvas.width;
+  const H = canvas.height;
+
+  // Game constants
+  const GRAVITY = 1350;
+  const MOVE_SPEED = 270;
+  const JUMP_VELOCITY = -560;
+  const CONVEYOR_SPEED = 115;
+
+  // Procedural Web Audio (unlocked on first interaction)
+  let audioCtx = null;
+  function ensureAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+  }
+
+  function playTone(freq, duration, type = "sine", gainVal = 0.08, slideTo = null) {
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (slideTo !== null) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(40, slideTo), now + duration);
+    }
+    gain.gain.setValueAtTime(gainVal, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + duration);
+  }
+
+  // Input state
+  const keys = Object.create(null);
+  let pulseQueued = false;
+
+  window.addEventListener("keydown", (e) => {
+    const code = e.code;
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(code)) {
+      e.preventDefault();
+    }
+    if (!keys[code]) {
+      if (["KeyE", "KeyS", "ArrowDown", "KeyF", "Enter"].includes(code)) {
+        pulseQueued = true;
+      }
+      if (["KeyW", "ArrowUp", "Space"].includes(code) && state.running) {
+        tryJump();
+      }
+    }
+    keys[code] = true;
+  });
+
+  window.addEventListener("keyup", (e) => {
+    keys[e.code] = false;
+  });
+
+  // World layout: hillside paddy terraces (solid stone ledges)
+  const terraces = [
+    // Bottom valley floor
+    { x: 0, y: 492, w: W, h: 48, kind: "floor" },
+    // Lower terrace (left & right)
+    { x: 40, y: 388, w: 230, h: 24, kind: "terrace" },
+    { x: 690, y: 388, w: 230, h: 24, kind: "terrace" },
+    // Mid terrace (center)
+    { x: 350, y: 292, w: 260, h: 24, kind: "terrace" },
+    // Upper terrace (left & right)
+    { x: 75, y: 196, w: 220, h: 24, kind: "terrace" },
+    { x: 665, y: 196, w: 220, h: 24, kind: "terrace" },
+  ];
+
+  // Conveyors connecting adjacent terraces (direction: 1 right, -1 left)
+  const conveyors = [
+    { id: 0, x: 270, y: 388, w: 420, h: 18, dir: 1, scroll: 0, flash: 0 },
+    { id: 1, x: 180, y: 292, w: 170, h: 18, dir: -1, scroll: 0, flash: 0 },
+    { id: 2, x: 610, y: 292, w: 170, h: 18, dir: 1, scroll: 0, flash: 0 },
+    { id: 3, x: 295, y: 196, w: 370, h: 18, dir: -1, scroll: 0, flash: 0 },
+  ];
+
+  // 4 Solenoid mechanisms with magnetic plungers & pin-locks
+  const solenoids = [
+    { id: 0, label: "S1", x: 145, y: 388, adj: [0, 1], plunger: 0, lockFlash: 0, cooldown: 0 },
+    { id: 1, label: "S2", x: 805, y: 388, adj: [0, 2], plunger: 0, lockFlash: 0, cooldown: 0 },
+    { id: 2, label: "S3", x: 480, y: 292, adj: [1, 2, 3], plunger: 0, lockFlash: 0, cooldown: 0 },
+    { id: 3, label: "S4", x: 185, y: 196, adj: [1, 3], plunger: 0, lockFlash: 0, cooldown: 0 },
+  ];
+
+  // Rain drops (ambient monsoon atmosphere)
+  const rain = Array.from({ length: 85 }, () => ({
+    x: Math.random() * W,
+    y: Math.random() * H,
+    len: 10 + Math.random() * 14,
+    speed: 420 + Math.random() * 220,
+  }));
+
+  // Particles
+  const particles = [];
+
+  function spawnParticles(x, y, color, count = 12, speed = 150) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 35 + Math.random() * speed;
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp - 40,
+        life: 0.35 + Math.random() * 0.35,
+        maxLife: 0.7,
+        size: 2.5 + Math.random() * 3,
+        color,
+      });
+    }
+  }
+
+  // Player
+  const player = {
+    x: 465,
+    y: 440,
+    w: 28,
+    h: 38,
+    vx: 0,
+    vy: 0,
+    onGround: false,
+    facing: 1,
+    invuln: 0,
+    coyote: 0,
+  };
+
+  // Dynamic game state
+  const state = {
+    running: false,
+    gameOver: false,
+    score: 0,
+    combo: 1,
+    activations: 0,
+    wave: 1,
+    hearts: 3,
+    targetId: 0,
+    sequenceStep: 0,
+    beatPhase: 0,
+    beatSpeed: 0.9,
+    runoffTimer: 0,
+    runoffLevel: 0, // 0..1 flood gauge on bottom floor
+    floodBalls: [],
+    bannerText: "",
+    bannerTimer: 0,
+    shake: 0,
+    time: 0,
+  };
+
+  function resetGame() {
+    state.running = true;
+    state.gameOver = false;
+    state.score = 0;
+    state.combo = 1;
+    state.activations = 0;
+    state.wave = 1;
+    state.hearts = 3;
+    state.targetId = 0;
+    state.sequenceStep = 0;
+    state.beatPhase = 0;
+    state.beatSpeed = 0.9;
+    state.runoffTimer = 1.6;
+    state.runoffLevel = 0.1;
+    state.floodBalls = [];
+    state.bannerText = "ACTUATE S1!";
+    state.bannerTimer = 1.4;
+    state.shake = 0;
+
+    player.x = 466;
+    player.y = 440;
+    player.vx = 0;
+    player.vy = 0;
+    player.onGround = false;
+    player.facing = 1;
+    player.invuln = 0;
+    player.coyote = 0;
+
+    conveyors[0].dir = 1;
+    conveyors[1].dir = -1;
+    conveyors[2].dir = 1;
+    conveyors[3].dir = -1;
+    for (const c of conveyors) c.flash = 0;
+
+    for (const s of solenoids) {
+      s.plunger = 0;
+      s.lockFlash = 0;
+      s.cooldown = 0;
+    }
+
+    particles.length = 0;
+    updateHUD();
+    statusText.textContent = "Pulse the glowing brass solenoid (E / S / ↓) to lock the sluice.";
+  }
+
+  function updateHUD() {
+    scoreVal.textContent = String(state.score);
+    comboVal.textContent = `x${state.combo}`;
+    pulseCountVal.textContent = `${state.activations % 3} / 3`;
+    waveVal.textContent = String(state.wave);
+    heartsVal.textContent = "♥".repeat(Math.max(0, state.hearts)) + "♡".repeat(Math.max(0, 3 - state.hearts));
+  }
+
+  function showBanner(text, duration = 1.2) {
+    state.bannerText = text;
+    state.bannerTimer = duration;
+  }
+
+  function pickNextTarget() {
+    let next = state.targetId;
+    while (next === state.targetId) {
+      next = Math.floor(Math.random() * solenoids.length);
+    }
+    state.targetId = next;
+  }
+
+  function tryJump() {
+    if (player.onGround || player.coyote > 0) {
+      player.vy = JUMP_VELOCITY;
+      player.onGround = false;
+      player.coyote = 0;
+      playTone(260, 0.11, "triangle", 0.06, 440);
+      spawnParticles(player.x + player.w / 2, player.y + player.h, "#a7f3d0", 6, 90);
+    }
+  }
+
+  function tryPulseSolenoid() {
+    const px = player.x + player.w / 2;
+    const py = player.y + player.h;
+
+    let closest = null;
+    let bestDist = 66;
+    for (const s of solenoids) {
+      const dx = Math.abs(px - s.x);
+      const dy = Math.abs(py - s.y);
+      if (dx < 58 && dy < 36 && dx < bestDist) {
+        bestDist = dx;
+        closest = s;
+      }
+    }
+
+    if (!closest || closest.cooldown > 0) return;
+
+    closest.plunger = 1;
+    closest.cooldown = 0.22;
+
+    const isTarget = closest.id === state.targetId;
+    if (isTarget) {
+      // Check rhythmic beat window (generous sweet spot around beatPhase 0.5)
+      const beatDist = Math.abs(state.beatPhase - 0.5);
+      const onBeat = beatDist < 0.26;
+
+      state.activations += 1;
+      state.sequenceStep += 1;
+      state.combo = Math.min(8, state.combo + (onBeat ? 1 : 0));
+      const pts = (onBeat ? 150 : 100) * state.combo;
+      state.score += pts;
+      state.runoffLevel = Math.max(0.05, state.runoffLevel - 0.12);
+      closest.lockFlash = 1;
+
+      playTone(onBeat ? 587 : 440, 0.14, "triangle", 0.09, onBeat ? 880 : 587);
+      spawnParticles(closest.x, closest.y - 36, onBeat ? "#4ade80" : "#f5b942", 18, 180);
+
+      // Every third activation reverses adjacent conveyor directions
+      if (state.activations % 3 === 0) {
+        for (const cid of closest.adj) {
+          const conv = conveyors.find((c) => c.id === cid);
+          if (conv) {
+            conv.dir *= -1;
+            conv.flash = 1;
+            spawnParticles(conv.x + conv.w / 2, conv.y, "#38bdf8", 12, 160);
+          }
+        }
+        state.shake = 7;
+        showBanner("CONVEYORS REVERSED!", 1.35);
+        playTone(220, 0.22, "sawtooth", 0.06, 130);
+        statusText.textContent = "3rd pulse! Adjacent conveyors reversed direction!";
+      } else {
+        showBanner(onBeat ? `ON BEAT! +${pts}` : `LOCKED +${pts}`, 0.9);
+        statusText.textContent = `Pin-lock actuated! ${3 - (state.activations % 3)} pulse(s) until conveyor flip.`;
+      }
+
+      if (state.sequenceStep % 4 === 0) {
+        state.wave += 1;
+        state.beatSpeed = Math.min(1.65, state.beatSpeed + 0.12);
+      }
+
+      pickNextTarget();
+      updateHUD();
+    } else {
+      // Wrong solenoid penalty
+      state.combo = 1;
+      state.shake = 4;
+      playTone(150, 0.16, "square", 0.05, 100);
+      spawnParticles(closest.x, closest.y - 26, "#fb7185", 10, 120);
+      showBanner(`WRONG LOCK! GO TO ${solenoids[state.targetId].label}`, 1.0);
+      updateHUD();
+    }
+  }
+
+  function spawnRunoff() {
+    const side = Math.random() < 0.5 ? 0 : 1;
+    const startX = side === 0 ? 35 : W - 35;
+    const vx = (side === 0 ? 1 : -1) * (105 + state.wave * 18 + Math.random() * 35);
+    state.floodBalls.push({
+      x: startX,
+      y: 120 + Math.floor(Math.random() * 3) * 96,
+      vx,
+      vy: 0,
+      r: 13 + Math.random() * 5,
+      life: 9,
+    });
+  }
+
+  function damagePlayer(reason) {
+    if (player.invuln > 0) return;
+    state.hearts -= 1;
+    state.combo = 1;
+    player.invuln = 1.4;
+    player.vy = -320;
+    state.shake = 9;
+    playTone(140, 0.25, "sawtooth", 0.08, 70);
+    spawnParticles(player.x + player.w / 2, player.y + player.h / 2, "#38bdf8", 16, 170);
+    statusText.textContent = reason;
+    updateHUD();
+
+    if (state.hearts <= 0) {
+      endGame();
+    }
+  }
+
+  function endGame() {
+    state.running = false;
+    state.gameOver = true;
+    overlayTitle.textContent = "Runoff Overflowed!";
+    overlayDesc.innerHTML =
+      `Final score: <strong>${state.score}</strong> · Wave <strong>${state.wave}</strong> · ` +
+      `Pin-locks actuated: <strong>${state.activations}</strong>.<br/>Ready for another monsoon shift?`;
+    startBtn.textContent = "Play Again";
+    overlay.classList.add("visible");
+  }
+
+  function getSolids() {
+    return terraces.concat(conveyors);
+  }
+
+  function update(dt) {
+    state.time += dt;
+
+    // Update rain always for ambient life
+    for (const r of rain) {
+      r.x -= r.speed * 0.14 * dt;
+      r.y += r.speed * dt;
+      if (r.y > H) {
+        r.y = -20;
+        r.x = Math.random() * (W + 120);
+      }
+      if (r.x < -30) r.x += W + 60;
+    }
+
+    // Decay particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.life -= dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 420 * dt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    // Animate conveyor scroll even on title screen
+    for (const c of conveyors) {
+      c.scroll += c.dir * CONVEYOR_SPEED * dt;
+      if (c.flash > 0) c.flash = Math.max(0, c.flash - dt * 2.5);
+    }
+
+    if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 28);
+    if (state.bannerTimer > 0) state.bannerTimer = Math.max(0, state.bannerTimer - dt);
+
+    if (!state.running) return;
+
+    // Beat cycle
+    state.beatPhase += dt * state.beatSpeed;
+    if (state.beatPhase >= 1) {
+      state.beatPhase -= 1;
+      state.runoffLevel = Math.min(1, state.runoffLevel + 0.032 + state.wave * 0.004);
+    }
+
+    // Solenoid animations
+    for (const s of solenoids) {
+      if (s.plunger > 0) s.plunger = Math.max(0, s.plunger - dt * 5);
+      if (s.lockFlash > 0) s.lockFlash = Math.max(0, s.lockFlash - dt * 2.2);
+      if (s.cooldown > 0) s.cooldown = Math.max(0, s.cooldown - dt);
+    }
+
+    // Horizontal input
+    const left = keys.ArrowLeft || keys.KeyA;
+    const right = keys.ArrowRight || keys.KeyD;
+    let moveX = 0;
+    if (left) { moveX -= 1; player.facing = -1; }
+    if (right) { moveX += 1; player.facing = 1; }
+
+    player.vx = moveX * MOVE_SPEED;
+
+    // Apply conveyor push if standing on one
+    let standingConveyor = null;
+    if (player.onGround) {
+      const px = player.x + player.w / 2;
+      const py = player.y + player.h;
+      for (const c of conveyors) {
+        if (Math.abs(py - c.y) < 6 && px >= c.x && px <= c.x + c.w) {
+          standingConveyor = c;
+          break;
+        }
+      }
+    }
+    if (standingConveyor) {
+      player.vx += standingConveyor.dir * CONVEYOR_SPEED * 0.85;
+    }
+
+    // Move & collide X
+    player.x += player.vx * dt;
+    if (player.x < 8) player.x = 8;
+    if (player.x + player.w > W - 8) player.x = W - 8 - player.w;
+
+    // Gravity & Y
+    const prevBottom = player.y + player.h;
+    player.vy += GRAVITY * dt;
+    player.y += player.vy * dt;
+
+    let grounded = false;
+    if (player.vy >= 0) {
+      const solids = getSolids();
+      for (const s of solids) {
+        const overlapsX = player.x + player.w > s.x + 2 && player.x < s.x + s.w - 2;
+        const crossedTop = prevBottom <= s.y + 8 && player.y + player.h >= s.y;
+        if (overlapsX && crossedTop) {
+          player.y = s.y - player.h;
+          player.vy = 0;
+          grounded = true;
+          break;
+        }
+      }
+    }
+
+    if (grounded) {
+      player.onGround = true;
+      player.coyote = 0.1;
+    } else {
+      player.onGround = false;
+      player.coyote = Math.max(0, player.coyote - dt);
+    }
+
+    if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
+
+    if (pulseQueued) {
+      pulseQueued = false;
+      tryPulseSolenoid();
+    }
+
+    // Runoff spawner
+    state.runoffTimer -= dt;
+    if (state.runoffTimer <= 0) {
+      spawnRunoff();
+      state.runoffTimer = Math.max(1.15, 2.8 - state.wave * 0.22);
+    }
+
+    // Update runoff surges
+    for (let i = state.floodBalls.length - 1; i >= 0; i--) {
+      const b = state.floodBalls[i];
+      b.life -= dt;
+      b.vy += GRAVITY * 0.72 * dt;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+
+      // Bounce off terraces & floor
+      for (const t of terraces) {
+        if (b.x > t.x && b.x < t.x + t.w && b.y + b.r >= t.y && b.y - b.r < t.y + 12 && b.vy > 0) {
+          b.y = t.y - b.r;
+          b.vy = -210;
+        }
+      }
+
+      // Hit player?
+      const cx = player.x + player.w / 2;
+      const cy = player.y + player.h / 2;
+      const dist = Math.hypot(cx - b.x, cy - b.y);
+      if (dist < b.r + 14) {
+        state.floodBalls.splice(i, 1);
+        damagePlayer("Hit by overflowing monsoon runoff!");
+        continue;
+      }
+
+      if (b.life <= 0 || b.x < -50 || b.x > W + 50 || b.y > H + 50) {
+        state.floodBalls.splice(i, 1);
+      }
+    }
+
+    // Bottom flood surge damage if runoffLevel hits full
+    if (state.runoffLevel >= 1) {
+      state.runoffLevel = 0.55;
+      if (player.y + player.h > 465) {
+        damagePlayer("Valley floor flooded! Climb the terraces!");
+      }
+    }
+  }
+
+  function drawBackground() {
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, "#0b1e20");
+    sky.addColorStop(0.55, "#143530");
+    sky.addColorStop(1, "#0d211d");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, H);
+
+    // Distant terraced hillside silhouettes
+    const hills = [
+      { y: 170, color: "rgba(22, 62, 52, 0.55)", amp: 22 },
+      { y: 265, color: "rgba(18, 52, 43, 0.68)", amp: 18 },
+      { y: 360, color: "rgba(14, 42, 35, 0.82)", amp: 14 },
+    ];
+    for (const h of hills) {
+      ctx.fillStyle = h.color;
+      ctx.beginPath();
+      ctx.moveTo(0, H);
+      for (let x = 0; x <= W; x += 60) {
+        ctx.lineTo(x, h.y + Math.sin(x * 0.008 + h.y) * h.amp);
+      }
+      ctx.lineTo(W, H);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Subtle rain
+    ctx.strokeStyle = "rgba(148, 215, 240, 0.22)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    for (const r of rain) {
+      ctx.moveTo(r.x, r.y);
+      ctx.lineTo(r.x - r.len * 0.14, r.y + r.len);
+    }
+    ctx.stroke();
+  }
+
+  function drawTerraces() {
+    for (const t of terraces) {
+      // Stone wall body
+      ctx.fillStyle = "#2b3b37";
+      ctx.fillRect(t.x, t.y, t.w, t.h);
+
+      // Emerald paddy grass lip
+      ctx.fillStyle = t.kind === "floor" ? "#1e5c45" : "#2e8b57";
+      ctx.fillRect(t.x, t.y, t.w, 6);
+
+      // Highlight edge
+      ctx.fillStyle = "rgba(255,255,255,0.12)";
+      ctx.fillRect(t.x, t.y, t.w, 2);
+
+      // Stone joints
+      ctx.strokeStyle = "rgba(0,0,0,0.28)";
+      ctx.lineWidth = 1;
+      for (let x = t.x + 32; x < t.x + t.w; x += 32) {
+        ctx.beginPath();
+        ctx.moveTo(x, t.y + 6);
+        ctx.lineTo(x, t.y + t.h);
+        ctx.stroke();
+      }
+    }
+  }
+
+  function drawConveyors() {
+    for (const c of conveyors) {
+      ctx.save();
+      ctx.fillStyle = c.flash > 0 ? "#1f6f8b" : "#3a2f26";
+      ctx.fillRect(c.x, c.y, c.w, c.h);
+
+      // Border rails
+      ctx.strokeStyle = c.flash > 0 ? "#7dd3fc" : "#b8894c";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(c.x, c.y, c.w, c.h);
+
+      // Moving chevrons showing direction
+      ctx.beginPath();
+      ctx.rect(c.x + 2, c.y + 2, c.w - 4, c.h - 4);
+      ctx.clip();
+
+      const spacing = 28;
+      const offset = ((c.scroll % spacing) + spacing) % spacing;
+      ctx.strokeStyle = c.flash > 0 ? "#e0f2fe" : "#f5b942";
+      ctx.lineWidth = 2.2;
+      for (let x = c.x - spacing + offset; x < c.x + c.w + spacing; x += spacing) {
+        const midY = c.y + c.h / 2;
+        const tip = c.dir > 0 ? 6 : -6;
+        ctx.beginPath();
+        ctx.moveTo(x - tip, midY - 4);
+        ctx.lineTo(x + tip, midY);
+        ctx.lineTo(x - tip, midY + 4);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawSolenoids() {
+    for (const s of solenoids) {
+      const isTarget = s.id === state.targetId;
+      const baseX = s.x;
+      const baseY = s.y;
+
+      // Glow aura for active target
+      if (isTarget) {
+        const pulse = 0.5 + 0.5 * Math.sin(state.time * 8);
+        const grad = ctx.createRadialGradient(baseX, baseY - 28, 6, baseX, baseY - 28, 52 + pulse * 10);
+        grad.addColorStop(0, "rgba(74, 222, 128, 0.48)");
+        grad.addColorStop(1, "rgba(74, 222, 128, 0)");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(baseX, baseY - 28, 58, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Base pad
+      ctx.fillStyle = "#1f2e2b";
+      ctx.fillRect(baseX - 24, baseY - 6, 48, 6);
+
+      // Solenoid coil housing (copper windings)
+      ctx.fillStyle = isTarget ? "#d97706" : "#7c5230";
+      ctx.fillRect(baseX - 15, baseY - 42, 30, 36);
+      ctx.strokeStyle = isTarget ? "#fde68a" : "#4b301c";
+      ctx.lineWidth = 2;
+      for (let wy = baseY - 36; wy <= baseY - 12; wy += 6) {
+        ctx.beginPath();
+        ctx.moveTo(baseX - 15, wy);
+        ctx.lineTo(baseX + 15, wy);
+        ctx.stroke();
+      }
+
+      // Magnetic plunger rod (snaps down when pulsed)
+      const plungerDrop = s.plunger * 14;
+      ctx.fillStyle = s.lockFlash > 0 ? "#4ade80" : "#cbd5e1";
+      ctx.fillRect(baseX - 6, baseY - 58 + plungerDrop, 12, 20);
+      ctx.fillStyle = isTarget ? "#4ade80" : "#94a3b8";
+      ctx.fillRect(baseX - 11, baseY - 62 + plungerDrop, 22, 7);
+
+      // Label
+      ctx.fillStyle = isTarget ? "#fef08a" : "#cbd5e1";
+      ctx.font = "bold 12px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(s.label, baseX, baseY - 70);
+
+      // Rhythmic beat ring for target solenoid
+      if (isTarget && state.running) {
+        const ringR = 20 + (1 - Math.abs(state.beatPhase - 0.5) * 2) * 24;
+        const onBeat = Math.abs(state.beatPhase - 0.5) < 0.26;
+        ctx.strokeStyle = onBeat ? "#4ade80" : "rgba(245, 185, 66, 0.7)";
+        ctx.lineWidth = onBeat ? 3 : 2;
+        ctx.beginPath();
+        ctx.arc(baseX, baseY - 30, ringR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+  }
+
+  function drawRunoff() {
+    // Rising monsoon water on valley floor
+    const waterH = 12 + state.runoffLevel * 44;
+    const waterY = H - waterH;
+    ctx.fillStyle = "rgba(56, 189, 248, 0.36)";
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+    for (let x = 0; x <= W; x += 24) {
+      ctx.lineTo(x, waterY + Math.sin(x * 0.04 + state.time * 5) * 4);
+    }
+    ctx.lineTo(W, H);
+    ctx.closePath();
+    ctx.fill();
+
+    // Runoff surge balls
+    for (const b of state.floodBalls) {
+      const grad = ctx.createRadialGradient(b.x - 4, b.y - 4, 2, b.x, b.y, b.r);
+      grad.addColorStop(0, "#e0f2fe");
+      grad.addColorStop(0.6, "#38bdf8");
+      grad.addColorStop(1, "rgba(14, 116, 144, 0.85)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawPlayer() {
+    if (player.invuln > 0 && Math.floor(player.invuln * 14) % 2 === 0) return;
+
+    const x = player.x;
+    const y = player.y;
+
+    // Rain cloak body
+    ctx.fillStyle = "#f5b942";
+    ctx.beginPath();
+    ctx.roundRect(x + 2, y + 12, player.w - 4, player.h - 12, 6);
+    ctx.fill();
+
+    // Head
+    ctx.fillStyle = "#fde6c4";
+    ctx.beginPath();
+    ctx.arc(x + player.w / 2, y + 11, 9, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Conical paddy hat
+    ctx.fillStyle = "#d9b37c";
+    ctx.beginPath();
+    ctx.moveTo(x - 5, y + 9);
+    ctx.lineTo(x + player.w / 2, y - 5);
+    ctx.lineTo(x + player.w + 5, y + 9);
+    ctx.closePath();
+    ctx.fill();
+
+    // Eyes
+    ctx.fillStyle = "#1c1917";
+    const eyeOffset = player.facing * 3;
+    ctx.fillRect(x + player.w / 2 + eyeOffset - 1.5, y + 10, 3, 3);
+  }
+
+  function drawBeatBar() {
+    const barW = 260;
+    const barH = 10;
+    const bx = (W - barW) / 2;
+    const by = 18;
+
+    ctx.fillStyle = "rgba(8, 17, 15, 0.72)";
+    ctx.fillRect(bx, by, barW, barH);
+    ctx.strokeStyle = "#355e53";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(bx, by, barW, barH);
+
+    // Sweet spot zone
+    ctx.fillStyle = "rgba(74, 222, 128, 0.35)";
+    ctx.fillRect(bx + barW * 0.24, by + 1, barW * 0.52, barH - 2);
+
+    // Moving beat cursor
+    const cx = bx + state.beatPhase * barW;
+    ctx.fillStyle = "#f5b942";
+    ctx.fillRect(cx - 3, by - 3, 6, barH + 6);
+
+    ctx.fillStyle = "#93b3a8";
+    ctx.font = "bold 10px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("RHYTHMIC PULSE WINDOW", W / 2, by + 23);
+  }
+
+  function drawParticles() {
+    for (const p of particles) {
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawBanner() {
+    if (state.bannerTimer <= 0 || !state.bannerText) return;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, state.bannerTimer * 2);
+    ctx.font = "bold 22px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#081512";
+    ctx.fillText(state.bannerText, W / 2 + 2, 76 + 2);
+    ctx.fillStyle = "#4ade80";
+    ctx.fillText(state.bannerText, W / 2, 76);
+    ctx.restore();
+  }
+
+  function render() {
+    ctx.save();
+    if (state.shake > 0) {
+      const sx = (Math.random() - 0.5) * state.shake;
+      const sy = (Math.random() - 0.5) * state.shake;
+      ctx.translate(sx, sy);
+    }
+
+    drawBackground();
+    drawTerraces();
+    drawConveyors();
+    drawSolenoids();
+    drawRunoff();
+    drawPlayer();
+    drawParticles();
+    drawBeatBar();
+    drawBanner();
+
+    ctx.restore();
+  }
+
+  // Single requestAnimationFrame loop
+  let lastTime = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  startBtn.addEventListener("click", () => {
+    ensureAudio();
+    overlay.classList.remove("visible");
+    resetGame();
+  });
+
+  // Initialize first frame and start loop
+  updateHUD();
+  requestAnimationFrame(loop);
+})();
