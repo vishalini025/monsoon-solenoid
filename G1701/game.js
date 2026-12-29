@@ -165,10 +165,10 @@
 
   // 4 Solenoid mechanisms with magnetic plungers & pin-locks (position, shape, state, reset)
   const solenoids = [
-    { id: 0, label: "S1", x: 145, y: 388, w: 48, h: 62, shape: "coil", adj: [0, 1], plunger: 0, lockFlash: 0, cooldown: 0, state: "selected", reset: { plunger: 0, lockFlash: 0, cooldown: 0, state: "selected" } },
-    { id: 1, label: "S2", x: 805, y: 388, w: 48, h: 62, shape: "coil", adj: [0, 2], plunger: 0, lockFlash: 0, cooldown: 0, state: "idle", reset: { plunger: 0, lockFlash: 0, cooldown: 0, state: "idle" } },
-    { id: 2, label: "S3", x: 480, y: 292, w: 48, h: 62, shape: "coil", adj: [1, 2, 3], plunger: 0, lockFlash: 0, cooldown: 0, state: "idle", reset: { plunger: 0, lockFlash: 0, cooldown: 0, state: "idle" } },
-    { id: 3, label: "S4", x: 185, y: 196, w: 48, h: 62, shape: "coil", adj: [1, 3], plunger: 0, lockFlash: 0, cooldown: 0, state: "idle", reset: { plunger: 0, lockFlash: 0, cooldown: 0, state: "idle" } },
+    { id: 0, label: "S1", x: 145, y: 388, w: 48, h: 62, shape: "coil", adj: [0, 1], plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "selected", reset: { plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "selected" } },
+    { id: 1, label: "S2", x: 805, y: 388, w: 48, h: 62, shape: "coil", adj: [0, 2], plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "idle", reset: { plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "idle" } },
+    { id: 2, label: "S3", x: 480, y: 292, w: 48, h: 62, shape: "coil", adj: [1, 2, 3], plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "idle", reset: { plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "idle" } },
+    { id: 3, label: "S4", x: 185, y: 196, w: 48, h: 62, shape: "coil", adj: [1, 3], plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "idle", reset: { plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "idle" } },
   ];
 
   function resetInteractiveParts() {
@@ -180,6 +180,7 @@
     }
     for (const s of solenoids) {
       s.plunger = s.reset.plunger;
+      s.springBack = s.reset.springBack;
       s.lockFlash = s.reset.lockFlash;
       s.cooldown = s.reset.cooldown;
       s.state = s.reset.state;
@@ -351,24 +352,38 @@
 
     const isTarget = closest.id === state.targetId;
     if (isTarget) {
-      // Check rhythmic beat window (generous sweet spot around beatPhase 0.5)
+      // Check rhythmic beat window (sweet spot centered around beatPhase 0.5)
       const beatDist = Math.abs(state.beatPhase - 0.5);
-      const onBeat = beatDist < 0.26;
+      const onBeat = beatDist < 0.28;
+
+      if (!onBeat) {
+        // Mistimed pulse: pin springs back without advancing the sequence
+        closest.springBack = 1;
+        closest.plunger = 0;
+        state.combo = 1;
+        state.shake = 4;
+        playTone(190, 0.16, "sawtooth", 0.06, 110);
+        spawnParticles(closest.x, closest.y - 44, "#fb7185", 10, 130);
+        showBanner("OFF BEAT — PIN SPRANG BACK!", 1.0);
+        statusText.textContent = "Pulse the highlighted coil inside the green beat window.";
+        updateHUD();
+        return;
+      }
 
       state.activations += 1;
       state.sequenceStep += 1;
       if (!state.firstHintDone) {
         state.firstHintDone = true;
       }
-      state.combo = Math.min(8, state.combo + (onBeat ? 1 : 0));
-      const pts = (onBeat ? 150 : 100) * state.combo;
+      state.combo = Math.min(8, state.combo + 1);
+      const pts = 150 * state.combo;
       state.score += pts;
       state.runoffLevel = Math.max(0.05, state.runoffLevel - 0.12);
       closest.lockFlash = 1;
       closest.state = "completed";
 
-      playTone(onBeat ? 587 : 440, 0.14, "triangle", 0.09, onBeat ? 880 : 587);
-      spawnParticles(closest.x, closest.y - 36, onBeat ? "#4ade80" : "#f5b942", 18, 180);
+      playTone(587, 0.14, "triangle", 0.09, 880);
+      spawnParticles(closest.x, closest.y - 36, "#4ade80", 18, 180);
 
       // Every third activation reverses adjacent conveyor directions
       if (state.activations % 3 === 0) {
@@ -385,7 +400,7 @@
         playTone(220, 0.22, "sawtooth", 0.06, 130);
         statusText.textContent = "3rd pulse! Adjacent conveyors reversed direction!";
       } else {
-        showBanner(onBeat ? `ON BEAT! +${pts}` : `LOCKED +${pts}`, 0.9);
+        showBanner(`ON BEAT! +${pts}`, 0.9);
         statusText.textContent = `Pin-lock actuated! ${3 - (state.activations % 3)} pulse(s) until conveyor flip.`;
       }
 
@@ -503,6 +518,7 @@
     // Solenoid animations & state decay
     for (const s of solenoids) {
       if (s.plunger > 0) s.plunger = Math.max(0, s.plunger - dt * 5);
+      if (s.springBack > 0) s.springBack = Math.max(0, s.springBack - dt * 3.2);
       if (s.lockFlash > 0) {
         s.lockFlash = Math.max(0, s.lockFlash - dt * 0.85);
         if (s.lockFlash === 0 && s.state === "completed") {
@@ -792,11 +808,12 @@
         ctx.stroke();
       }
 
-      // Magnetic plunger rod (snaps down when pulsed)
-      const plungerDrop = isCompleted ? 14 : s.plunger * 14;
-      ctx.fillStyle = isCompleted ? "#4ade80" : isSelected ? "#f8fafc" : "#94a3b8";
+      // Magnetic plunger rod (snaps down when pulsed; rebounds upward on mistimed spring-back)
+      const rebound = s.springBack > 0 ? -Math.sin(s.springBack * Math.PI * 3) * 10 - s.springBack * 6 : 0;
+      const plungerDrop = (isCompleted ? 14 : s.plunger * 14) + rebound;
+      ctx.fillStyle = s.springBack > 0 ? "#fb7185" : isCompleted ? "#4ade80" : isSelected ? "#f8fafc" : "#94a3b8";
       ctx.fillRect(baseX - 6, baseY - 58 + plungerDrop, 12, 20);
-      ctx.fillStyle = isCompleted ? "#86efac" : isSelected ? "#f5b942" : "#64748b";
+      ctx.fillStyle = s.springBack > 0 ? "#fda4af" : isCompleted ? "#86efac" : isSelected ? "#f5b942" : "#64748b";
       ctx.fillRect(baseX - 11, baseY - 62 + plungerDrop, 22, 7);
 
       // Label + state glyph
