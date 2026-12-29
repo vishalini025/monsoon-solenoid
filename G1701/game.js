@@ -24,6 +24,11 @@
   const W = canvas.width;
   const H = canvas.height;
 
+  // Respect user reduced-motion preference
+  const prefersReducedMotion =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
   // Game constants
   const GRAVITY = 1350;
   const MOVE_SPEED = 270;
@@ -1026,12 +1031,32 @@
       }
 
       // Magnetic plunger rod (snaps down when pulsed; rebounds upward on mistimed spring-back)
-      const rebound = s.springBack > 0 ? -Math.sin(s.springBack * Math.PI * 3) * 10 - s.springBack * 6 : 0;
+      const rebound = (!prefersReducedMotion && s.springBack > 0)
+        ? -Math.sin(s.springBack * Math.PI * 3) * 10 - s.springBack * 6
+        : 0;
       const plungerDrop = (isCompleted ? 14 : s.plunger * 14) + rebound;
       ctx.fillStyle = s.springBack > 0 ? "#fb7185" : isCompleted ? "#4ade80" : isSelected ? "#f8fafc" : "#94a3b8";
       ctx.fillRect(baseX - 6, baseY - 58 + plungerDrop, 12, 20);
       ctx.fillStyle = s.springBack > 0 ? "#fda4af" : isCompleted ? "#86efac" : isSelected ? "#f5b942" : "#64748b";
       ctx.fillRect(baseX - 11, baseY - 62 + plungerDrop, 22, 7);
+
+      // Clear success outline (emerald) & distinct invalid-action cue (dashed coral)
+      if (isCompleted) {
+        ctx.strokeStyle = "#4ade80";
+        ctx.lineWidth = 3;
+        ctx.strokeRect(baseX - 20, baseY - 46, 40, 44);
+      } else if (s.springBack > 0) {
+        ctx.save();
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = "#fb7185";
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(baseX - 20, baseY - 46, 40, 44);
+        ctx.restore();
+        ctx.fillStyle = "#fb7185";
+        ctx.font = "bold 14px Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("×", baseX, baseY - 82);
+      }
 
       // Label + state glyph
       ctx.fillStyle = isCompleted ? "#86efac" : isSelected ? "#fef08a" : "#cbd5e1";
@@ -1234,7 +1259,7 @@
 
   function render() {
     ctx.save();
-    if (state.shake > 0) {
+    if (state.shake > 0 && !prefersReducedMotion) {
       const sx = (Math.random() - 0.5) * state.shake;
       const sy = (Math.random() - 0.5) * state.shake;
       ctx.translate(sx, sy);
