@@ -330,18 +330,42 @@
     }
   }
 
-  function tryPulseSolenoid() {
-    const px = player.x + player.w / 2;
-    const py = player.y + player.h;
+  function getPlayerBounds(p) {
+    return { left: p.x, right: p.x + p.w, top: p.y, bottom: p.y + p.h };
+  }
 
+  function getSolenoidBounds(s) {
+    return { left: s.x - s.w / 2, right: s.x + s.w / 2, top: s.y - s.h, bottom: s.y };
+  }
+
+  function isOverlappingSolenoid(p, s) {
+    const pb = getPlayerBounds(p);
+    const sb = getSolenoidBounds(s);
+    const padX = 12;
+    const padY = 8;
+    return (
+      pb.right >= sb.left - padX &&
+      pb.left <= sb.right + padX &&
+      pb.bottom >= sb.top - padY &&
+      pb.top <= sb.bottom + padY
+    );
+  }
+
+  function isOnBeat(phase) {
+    return Math.abs(phase - 0.5) < 0.28;
+  }
+
+  function tryPulseSolenoid() {
     let closest = null;
-    let bestDist = 66;
+    let bestDist = Infinity;
+    const px = player.x + player.w / 2;
     for (const s of solenoids) {
-      const dx = Math.abs(px - s.x);
-      const dy = Math.abs(py - s.y);
-      if (dx < 58 && dy < 36 && dx < bestDist) {
-        bestDist = dx;
-        closest = s;
+      if (isOverlappingSolenoid(player, s)) {
+        const dx = Math.abs(px - s.x);
+        if (dx < bestDist) {
+          bestDist = dx;
+          closest = s;
+        }
       }
     }
 
@@ -352,9 +376,8 @@
 
     const isTarget = closest.id === state.targetId;
     if (isTarget) {
-      // Check rhythmic beat window (sweet spot centered around beatPhase 0.5)
-      const beatDist = Math.abs(state.beatPhase - 0.5);
-      const onBeat = beatDist < 0.28;
+      // Check rhythmic beat window using extracted state check
+      const onBeat = isOnBeat(state.beatPhase);
 
       if (!onBeat) {
         // Mistimed pulse: pin springs back without advancing the sequence
@@ -1032,8 +1055,17 @@
     resetGame();
   });
 
-  // Expose logical canvas metrics for layout verification
-  window.__G1701__ = { W, H, mapPointerToLogical, pointer };
+  // Expose logical canvas metrics & interaction helpers for verification
+  window.__G1701__ = {
+    W,
+    H,
+    mapPointerToLogical,
+    pointer,
+    getPlayerBounds,
+    getSolenoidBounds,
+    isOverlappingSolenoid,
+    isOnBeat,
+  };
 
   // Initialize first frame and start loop
   updateHUD();
