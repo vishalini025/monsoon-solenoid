@@ -61,6 +61,27 @@
   const keys = Object.create(null);
   let pulseQueued = false;
 
+  function triggerAction(action) {
+    if (!state.running) return;
+    if (action === "pulse") {
+      pulseQueued = true;
+    } else if (action === "jump") {
+      tryJump();
+    }
+  }
+
+  function clearHeldInput() {
+    for (const k of Object.keys(keys)) {
+      keys[k] = false;
+    }
+    pulseQueued = false;
+  }
+
+  window.addEventListener("blur", clearHeldInput);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clearHeldInput();
+  });
+
   window.addEventListener("keydown", (e) => {
     const code = e.code;
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(code)) {
@@ -68,10 +89,10 @@
     }
     if (!keys[code]) {
       if (["KeyE", "KeyS", "ArrowDown", "KeyF", "Enter"].includes(code)) {
-        pulseQueued = true;
+        triggerAction("pulse");
       }
-      if (["KeyW", "ArrowUp", "Space"].includes(code) && state.running) {
-        tryJump();
+      if (["KeyW", "ArrowUp", "Space"].includes(code)) {
+        triggerAction("jump");
       }
     }
     keys[code] = true;
@@ -113,8 +134,7 @@
     if (ptrCoords) {
       ptrCoords.textContent = `PTR ${Math.round(p.x)}, ${Math.round(p.y)}`;
     }
-    if (!state.running) return;
-    pulseQueued = true;
+    triggerAction("pulse");
   });
 
   window.addEventListener("keyup", (e) => {
