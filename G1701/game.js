@@ -14,6 +14,8 @@
 
   const scoreVal = document.getElementById("scoreVal");
   const comboVal = document.getElementById("comboVal");
+  const goalVal = document.getElementById("goalVal");
+  const timeVal = document.getElementById("timeVal");
   const pulseCountVal = document.getElementById("pulseCountVal");
   const waveVal = document.getElementById("waveVal");
   const heartsVal = document.getElementById("heartsVal");
@@ -251,6 +253,8 @@
     time: 0,
     starterStage: true,
     firstHintDone: false,
+    elapsed: 0,
+    hudFrozen: false,
   };
 
   function resetGame() {
@@ -273,6 +277,8 @@
     state.shake = 0;
     state.starterStage = true;
     state.firstHintDone = false;
+    state.elapsed = 0;
+    state.hudFrozen = false;
 
     player.x = 466;
     player.y = 440;
@@ -291,8 +297,17 @@
   }
 
   function updateHUD() {
+    if (state.hudFrozen) return;
     scoreVal.textContent = String(state.score);
     comboVal.textContent = `x${state.combo}`;
+    if (goalVal) {
+      goalVal.textContent = state.starterStage
+        ? `${Math.min(4, state.sequenceStep)} / 4`
+        : `${state.sequenceStep} ✓`;
+    }
+    if (timeVal) {
+      timeVal.textContent = `${state.elapsed.toFixed(1)}s`;
+    }
     pulseCountVal.textContent = `${state.activations % 3} / 3`;
     waveVal.textContent = String(state.wave);
     heartsVal.textContent = "♥".repeat(Math.max(0, state.hearts)) + "♡".repeat(Math.max(0, 3 - state.hearts));
@@ -482,8 +497,10 @@
   }
 
   function endGame() {
+    updateHUD();
     state.running = false;
     state.gameOver = true;
+    state.hudFrozen = true;
     overlayTitle.textContent = "Runoff Overflowed!";
     overlayDesc.innerHTML =
       `Final score: <strong>${state.score}</strong> · Wave <strong>${state.wave}</strong> · ` +
@@ -530,6 +547,12 @@
     if (state.bannerTimer > 0) state.bannerTimer = Math.max(0, state.bannerTimer - dt);
 
     if (!state.running) return;
+
+    // Update elapsed time and compact HUD readout from live game state
+    state.elapsed += dt;
+    if (timeVal && !state.hudFrozen) {
+      timeVal.textContent = `${state.elapsed.toFixed(1)}s`;
+    }
 
     // Beat cycle
     state.beatPhase += dt * state.beatSpeed;
