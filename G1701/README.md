@@ -23,3 +23,15 @@ Original single-screen 2D platformer built with HTML5 Canvas (`960 × 540` logic
 
 ## Blockers Found
 - None blocking Level 1 progression in code; `node --check G1701/game.js` exits `0` and all interaction contract assertions pass.
+
+## Full Two-Stage Regression Test Log (L1 → L2)
+
+| # | Check | Method | Result |
+|---|-------|--------|--------|
+| 1 | **Syntax check** | `node --check G1701/game.js` | **PASS** (exit 0) |
+| 2 | **Keyboard & pointer parity** | Unified `triggerAction("pulse")` + `clearHeldInput()` on blur/visibilitychange | **PASS** (code-verified) |
+| 3 | **Boundary & contact cases** | `isOverlappingSolenoid`, `isOnBeat`, near-miss & held-input cooldown | **PASS** |
+| 4 | **L2 constraints & hazard cycle** | `LEVEL_2_CONSTRAINTS` (`reverseEveryN: 3`, `runoffEnabled: true`), `recovery → warning → active → recovery` | **PASS** |
+| 5 | **Victory check & single result** | `checkVictory()` near win (`5/6`), `0` hearts, valid clear (`6/6`, `activations >= 3`), `resultShown` guard | **PASS** |
+| 6 | **Three consecutive restarts** | Simulated 3 resets confirming `sequenceStep`, `activations`, `hearts`, `resultShown`, and `hazardPhase` restore cleanly | **PASS** (`ALL REGRESSION CHECKS PASSED`) |
+| 7 | **Live Chrome DevTools walkthrough** | Browser subagent | **UNRUN** — Chrome remote debugging (`chrome://inspect/#remote-debugging`) is not enabled in this environment. |
