@@ -6,6 +6,7 @@
 
   const startBtn = document.getElementById("startBtn");
   const nextBtn = document.getElementById("nextBtn");
+  const muteBtn = document.getElementById("muteBtn");
   const retryBtn = document.getElementById("retryBtn");
   const ptrCoords = document.getElementById("ptrCoords");
   const overlay = document.getElementById("overlay");
@@ -37,7 +38,10 @@
 
   // Procedural Web Audio (unlocked on first interaction)
   let audioCtx = null;
+  let audioMuted = false;
+
   function ensureAudio() {
+    if (audioMuted) return;
     if (!audioCtx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (AC) audioCtx = new AC();
@@ -48,7 +52,7 @@
   }
 
   function playTone(freq, duration, type = "sine", gainVal = 0.08, slideTo = null) {
-    if (!audioCtx) return;
+    if (audioMuted || !audioCtx) return;
     const now = audioCtx.currentTime;
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
@@ -805,6 +809,7 @@
         if (h.phase === "recovery") {
           h.phase = "warning";
           h.timer = h.warningDur;
+          playTone(330, 0.14, "square", 0.04, 260);
           showBanner("RUNOFF WARNING!", 1.2);
         } else if (h.phase === "warning") {
           h.phase = "active";
@@ -1301,6 +1306,15 @@
       ensureAudio();
       overlay.classList.remove("visible");
       resetGame(state.level + 1);
+    });
+  }
+
+  if (muteBtn) {
+    muteBtn.addEventListener("click", () => {
+      audioMuted = !audioMuted;
+      muteBtn.textContent = audioMuted ? "Muted" : "SFX On";
+      muteBtn.setAttribute("aria-pressed", String(audioMuted));
+      if (!audioMuted) ensureAudio();
     });
   }
 
