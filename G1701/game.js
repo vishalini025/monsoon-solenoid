@@ -90,6 +90,12 @@
       e.preventDefault();
     }
     if (!keys[code]) {
+      if (code === "KeyR") {
+        clearHeldInput();
+        overlay.classList.remove("visible");
+        resetGame();
+        return;
+      }
       if (["KeyE", "KeyS", "ArrowDown", "KeyF", "Enter"].includes(code)) {
         triggerAction("pulse");
       }
@@ -442,14 +448,15 @@
         statusText.textContent = `Pin-lock actuated! ${3 - (state.activations % 3)} pulse(s) until conveyor flip.`;
       }
 
+      if (state.starterStage && state.sequenceStep >= 4) {
+        updateHUD();
+        winLevel1();
+        return;
+      }
+
       if (state.sequenceStep % 4 === 0) {
         state.wave += 1;
         state.beatSpeed = Math.min(1.65, state.beatSpeed + 0.12);
-        if (state.starterStage) {
-          state.starterStage = false;
-          showBanner("MONSOON RUNOFF ACTIVE!", 1.5);
-          statusText.textContent = "Starter complete! Now avoid overflowing monsoon runoff.";
-        }
       }
 
       pickNextTarget();
@@ -496,16 +503,35 @@
     }
   }
 
-  function endGame() {
+  function winLevel1() {
+    state.running = false;
+    state.gameOver = true;
+    state.hudFrozen = true;
+    clearHeldInput();
+    playTone(523, 0.14, "triangle", 0.09, 659);
+    playTone(659, 0.2, "triangle", 0.09, 784);
+    overlayTitle.textContent = "Level 1 Cleared!";
+    overlayDesc.innerHTML =
+      `You actuated all <strong>4</strong> terrace-sluice pin-locks on the beat.<br/>` +
+      `Score: <strong>${state.score}</strong> · Time: <strong>${state.elapsed.toFixed(1)}s</strong>.<br/>` +
+      `Press <strong>R</strong> or click <strong>Retry</strong> to replay.`;
+    startBtn.textContent = "Retry";
+    overlay.classList.add("visible");
+    statusText.textContent = "Level 1 complete! Press R or click Retry for a clean reset.";
+  }
+
+  function endGame(reason = "Overflowing monsoon runoff broke through your guard.") {
     updateHUD();
     state.running = false;
     state.gameOver = true;
     state.hudFrozen = true;
+    clearHeldInput();
     overlayTitle.textContent = "Runoff Overflowed!";
     overlayDesc.innerHTML =
-      `Final score: <strong>${state.score}</strong> · Wave <strong>${state.wave}</strong> · ` +
-      `Pin-locks actuated: <strong>${state.activations}</strong>.<br/>Ready for another monsoon shift?`;
-    startBtn.textContent = "Play Again";
+      `${reason}<br/>` +
+      `Final score: <strong>${state.score}</strong> · Time: <strong>${state.elapsed.toFixed(1)}s</strong> · ` +
+      `Pin-locks actuated: <strong>${state.activations}</strong>.<br/>Press <strong>R</strong> or click <strong>Retry</strong> to try again.`;
+    startBtn.textContent = "Retry";
     overlay.classList.add("visible");
   }
 
