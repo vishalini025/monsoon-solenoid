@@ -329,6 +329,7 @@
     firstHintDone: false,
     elapsed: 0,
     hudFrozen: false,
+    resultShown: false,
     level: 1,
     goalSteps: 4,
     hazard: {
@@ -372,6 +373,7 @@
     state.firstHintDone = levelNum > 1;
     state.elapsed = 0;
     state.hudFrozen = false;
+    state.resultShown = false;
 
     player.x = cfg.startPlayer.x;
     player.y = cfg.startPlayer.y;
@@ -549,7 +551,7 @@
         statusText.textContent = `Pin-lock actuated! ${3 - (state.activations % 3)} pulse(s) until conveyor flip.`;
       }
 
-      if (state.sequenceStep >= state.goalSteps) {
+      if (checkVictory(state)) {
         updateHUD();
         winLevel1();
         return;
@@ -608,7 +610,17 @@
     }
   }
 
+  function checkVictory(s) {
+    if (s.gameOver || s.resultShown) return false;
+    const allPinsActuated = s.sequenceStep >= s.goalSteps;
+    const stillAlive = s.hearts > 0;
+    const reversalDone = s.level < 2 || s.activations >= 3;
+    return allPinsActuated && stillAlive && reversalDone;
+  }
+
   function winLevel1() {
+    if (state.resultShown) return;
+    state.resultShown = true;
     state.running = false;
     state.gameOver = true;
     state.hudFrozen = true;
@@ -633,6 +645,8 @@
   }
 
   function endGame(reason = "Overflowing monsoon runoff broke through your guard.") {
+    if (state.resultShown) return;
+    state.resultShown = true;
     updateHUD();
     state.running = false;
     state.gameOver = true;
