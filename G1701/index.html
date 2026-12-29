@@ -61,8 +61,14 @@
     </main>
 
     <footer class="footer-bar">
-      <span id="statusText">Press Start to begin the sluice sequence.</span>
-      <span class="hint">Tip: Pulse the glowing coil while standing on its terrace pad.</span>
+      <div class="instructions-block">
+        <span id="statusText" class="status-text">Press Start to begin the sluice sequence.</span>
+        <span class="hint">Move: A/D or ←/→ · Jump: W/↑/Space · Pulse: E/S/↓ or click solenoid</span>
+      </div>
+      <div class="footer-actions">
+        <span id="ptrCoords" class="coords-readout">PTR --, --</span>
+        <button id="retryBtn" class="retry-btn" type="button">Retry</button>
+      </div>
     </footer>
   </div>
 

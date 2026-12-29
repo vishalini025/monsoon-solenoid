@@ -5,6 +5,8 @@
   const ctx = canvas.getContext("2d");
 
   const startBtn = document.getElementById("startBtn");
+  const retryBtn = document.getElementById("retryBtn");
+  const ptrCoords = document.getElementById("ptrCoords");
   const overlay = document.getElementById("overlay");
   const overlayTitle = document.getElementById("overlayTitle");
   const overlayDesc = document.getElementById("overlayDesc");
@@ -73,6 +75,46 @@
       }
     }
     keys[code] = true;
+  });
+
+  // Pointer mapping through canvas bounding rectangle -> logical 960 x 540
+  const pointer = { x: W / 2, y: H / 2, inside: false };
+
+  function mapPointerToLogical(e) {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = rect.width > 0 ? W / rect.width : 1;
+    const scaleY = rect.height > 0 ? H / rect.height : 1;
+    const x = Math.max(0, Math.min(W, (e.clientX - rect.left) * scaleX));
+    const y = Math.max(0, Math.min(H, (e.clientY - rect.top) * scaleY));
+    return { x, y };
+  }
+
+  canvas.addEventListener("pointermove", (e) => {
+    const p = mapPointerToLogical(e);
+    pointer.x = p.x;
+    pointer.y = p.y;
+    pointer.inside = true;
+    if (ptrCoords) {
+      ptrCoords.textContent = `PTR ${Math.round(p.x)}, ${Math.round(p.y)}`;
+    }
+  });
+
+  canvas.addEventListener("pointerleave", () => {
+    pointer.inside = false;
+    if (ptrCoords) ptrCoords.textContent = "PTR --, --";
+  });
+
+  canvas.addEventListener("pointerdown", (e) => {
+    ensureAudio();
+    const p = mapPointerToLogical(e);
+    pointer.x = p.x;
+    pointer.y = p.y;
+    pointer.inside = true;
+    if (ptrCoords) {
+      ptrCoords.textContent = `PTR ${Math.round(p.x)}, ${Math.round(p.y)}`;
+    }
+    if (!state.running) return;
+    pulseQueued = true;
   });
 
   window.addEventListener("keyup", (e) => {
@@ -834,6 +876,15 @@
     overlay.classList.remove("visible");
     resetGame();
   });
+
+  retryBtn.addEventListener("click", () => {
+    ensureAudio();
+    overlay.classList.remove("visible");
+    resetGame();
+  });
+
+  // Expose logical canvas metrics for layout verification
+  window.__G1701__ = { W, H, mapPointerToLogical, pointer };
 
   // Initialize first frame and start loop
   updateHUD();
