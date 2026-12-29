@@ -135,21 +135,36 @@
     { x: 665, y: 196, w: 220, h: 24, kind: "terrace" },
   ];
 
-  // Conveyors connecting adjacent terraces (direction: 1 right, -1 left)
+  // Conveyors connecting adjacent terraces (position, shape, state, reset)
   const conveyors = [
-    { id: 0, x: 270, y: 388, w: 420, h: 18, dir: 1, scroll: 0, flash: 0 },
-    { id: 1, x: 180, y: 292, w: 170, h: 18, dir: -1, scroll: 0, flash: 0 },
-    { id: 2, x: 610, y: 292, w: 170, h: 18, dir: 1, scroll: 0, flash: 0 },
-    { id: 3, x: 295, y: 196, w: 370, h: 18, dir: -1, scroll: 0, flash: 0 },
+    { id: 0, x: 270, y: 388, w: 420, h: 18, shape: "rect", dir: 1, scroll: 0, flash: 0, state: "idle", reset: { dir: 1, scroll: 0, flash: 0, state: "idle" } },
+    { id: 1, x: 180, y: 292, w: 170, h: 18, shape: "rect", dir: -1, scroll: 0, flash: 0, state: "idle", reset: { dir: -1, scroll: 0, flash: 0, state: "idle" } },
+    { id: 2, x: 610, y: 292, w: 170, h: 18, shape: "rect", dir: 1, scroll: 0, flash: 0, state: "idle", reset: { dir: 1, scroll: 0, flash: 0, state: "idle" } },
+    { id: 3, x: 295, y: 196, w: 370, h: 18, shape: "rect", dir: -1, scroll: 0, flash: 0, state: "idle", reset: { dir: -1, scroll: 0, flash: 0, state: "idle" } },
   ];
 
-  // 4 Solenoid mechanisms with magnetic plungers & pin-locks
+  // 4 Solenoid mechanisms with magnetic plungers & pin-locks (position, shape, state, reset)
   const solenoids = [
-    { id: 0, label: "S1", x: 145, y: 388, adj: [0, 1], plunger: 0, lockFlash: 0, cooldown: 0 },
-    { id: 1, label: "S2", x: 805, y: 388, adj: [0, 2], plunger: 0, lockFlash: 0, cooldown: 0 },
-    { id: 2, label: "S3", x: 480, y: 292, adj: [1, 2, 3], plunger: 0, lockFlash: 0, cooldown: 0 },
-    { id: 3, label: "S4", x: 185, y: 196, adj: [1, 3], plunger: 0, lockFlash: 0, cooldown: 0 },
+    { id: 0, label: "S1", x: 145, y: 388, w: 48, h: 62, shape: "coil", adj: [0, 1], plunger: 0, lockFlash: 0, cooldown: 0, state: "selected", reset: { plunger: 0, lockFlash: 0, cooldown: 0, state: "selected" } },
+    { id: 1, label: "S2", x: 805, y: 388, w: 48, h: 62, shape: "coil", adj: [0, 2], plunger: 0, lockFlash: 0, cooldown: 0, state: "idle", reset: { plunger: 0, lockFlash: 0, cooldown: 0, state: "idle" } },
+    { id: 2, label: "S3", x: 480, y: 292, w: 48, h: 62, shape: "coil", adj: [1, 2, 3], plunger: 0, lockFlash: 0, cooldown: 0, state: "idle", reset: { plunger: 0, lockFlash: 0, cooldown: 0, state: "idle" } },
+    { id: 3, label: "S4", x: 185, y: 196, w: 48, h: 62, shape: "coil", adj: [1, 3], plunger: 0, lockFlash: 0, cooldown: 0, state: "idle", reset: { plunger: 0, lockFlash: 0, cooldown: 0, state: "idle" } },
   ];
+
+  function resetInteractiveParts() {
+    for (const c of conveyors) {
+      c.dir = c.reset.dir;
+      c.scroll = c.reset.scroll;
+      c.flash = c.reset.flash;
+      c.state = c.reset.state;
+    }
+    for (const s of solenoids) {
+      s.plunger = s.reset.plunger;
+      s.lockFlash = s.reset.lockFlash;
+      s.cooldown = s.reset.cooldown;
+      s.state = s.reset.state;
+    }
+  }
 
   // Rain drops (ambient monsoon atmosphere)
   const rain = Array.from({ length: 85 }, () => ({
@@ -247,17 +262,7 @@
     player.invuln = 0;
     player.coyote = 0;
 
-    conveyors[0].dir = 1;
-    conveyors[1].dir = -1;
-    conveyors[2].dir = 1;
-    conveyors[3].dir = -1;
-    for (const c of conveyors) c.flash = 0;
-
-    for (const s of solenoids) {
-      s.plunger = 0;
-      s.lockFlash = 0;
-      s.cooldown = 0;
-    }
+    resetInteractiveParts();
 
     particles.length = 0;
     updateHUD();
@@ -283,6 +288,15 @@
       next = Math.floor(Math.random() * solenoids.length);
     }
     state.targetId = next;
+    for (const s of solenoids) {
+      if (s.id === next) {
+        s.state = "selected";
+      } else if (s.lockFlash > 0) {
+        s.state = "completed";
+      } else {
+        s.state = "idle";
+      }
+    }
   }
 
   function tryJump() {
@@ -331,6 +345,7 @@
       state.score += pts;
       state.runoffLevel = Math.max(0.05, state.runoffLevel - 0.12);
       closest.lockFlash = 1;
+      closest.state = "completed";
 
       playTone(onBeat ? 587 : 440, 0.14, "triangle", 0.09, onBeat ? 880 : 587);
       spawnParticles(closest.x, closest.y - 36, onBeat ? "#4ade80" : "#f5b942", 18, 180);
@@ -465,10 +480,15 @@
       state.runoffLevel = Math.min(1, state.runoffLevel + 0.032 + state.wave * 0.004);
     }
 
-    // Solenoid animations
+    // Solenoid animations & state decay
     for (const s of solenoids) {
       if (s.plunger > 0) s.plunger = Math.max(0, s.plunger - dt * 5);
-      if (s.lockFlash > 0) s.lockFlash = Math.max(0, s.lockFlash - dt * 2.2);
+      if (s.lockFlash > 0) {
+        s.lockFlash = Math.max(0, s.lockFlash - dt * 0.85);
+        if (s.lockFlash === 0 && s.state === "completed") {
+          s.state = s.id === state.targetId ? "selected" : "idle";
+        }
+      }
       if (s.cooldown > 0) s.cooldown = Math.max(0, s.cooldown - dt);
     }
 
@@ -711,30 +731,39 @@
 
   function drawSolenoids() {
     for (const s of solenoids) {
-      const isTarget = s.id === state.targetId;
+      const isSelected = s.state === "selected";
+      const isCompleted = s.state === "completed";
       const baseX = s.x;
       const baseY = s.y;
 
-      // Glow aura for active target
-      if (isTarget) {
+      // Distinct aura for selected (amber/jade pulse) vs completed (steady emerald lock)
+      if (isSelected) {
         const pulse = 0.5 + 0.5 * Math.sin(state.time * 8);
         const grad = ctx.createRadialGradient(baseX, baseY - 28, 6, baseX, baseY - 28, 52 + pulse * 10);
-        grad.addColorStop(0, "rgba(74, 222, 128, 0.48)");
-        grad.addColorStop(1, "rgba(74, 222, 128, 0)");
+        grad.addColorStop(0, "rgba(245, 185, 66, 0.50)");
+        grad.addColorStop(1, "rgba(245, 185, 66, 0)");
         ctx.fillStyle = grad;
         ctx.beginPath();
         ctx.arc(baseX, baseY - 28, 58, 0, Math.PI * 2);
         ctx.fill();
+      } else if (isCompleted) {
+        const grad = ctx.createRadialGradient(baseX, baseY - 28, 6, baseX, baseY - 28, 44);
+        grad.addColorStop(0, "rgba(74, 222, 128, 0.55)");
+        grad.addColorStop(1, "rgba(74, 222, 128, 0)");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(baseX, baseY - 28, 48, 0, Math.PI * 2);
+        ctx.fill();
       }
 
       // Base pad
-      ctx.fillStyle = "#1f2e2b";
+      ctx.fillStyle = isCompleted ? "#14532d" : "#1f2e2b";
       ctx.fillRect(baseX - 24, baseY - 6, 48, 6);
 
-      // Solenoid coil housing (copper windings)
-      ctx.fillStyle = isTarget ? "#d97706" : "#7c5230";
+      // Solenoid coil housing (distinct idle / selected / completed colors)
+      ctx.fillStyle = isCompleted ? "#16a34a" : isSelected ? "#d97706" : "#6b4b32";
       ctx.fillRect(baseX - 15, baseY - 42, 30, 36);
-      ctx.strokeStyle = isTarget ? "#fde68a" : "#4b301c";
+      ctx.strokeStyle = isCompleted ? "#bbf7d0" : isSelected ? "#fde68a" : "#443020";
       ctx.lineWidth = 2;
       for (let wy = baseY - 36; wy <= baseY - 12; wy += 6) {
         ctx.beginPath();
@@ -744,20 +773,20 @@
       }
 
       // Magnetic plunger rod (snaps down when pulsed)
-      const plungerDrop = s.plunger * 14;
-      ctx.fillStyle = s.lockFlash > 0 ? "#4ade80" : "#cbd5e1";
+      const plungerDrop = isCompleted ? 14 : s.plunger * 14;
+      ctx.fillStyle = isCompleted ? "#4ade80" : isSelected ? "#f8fafc" : "#94a3b8";
       ctx.fillRect(baseX - 6, baseY - 58 + plungerDrop, 12, 20);
-      ctx.fillStyle = isTarget ? "#4ade80" : "#94a3b8";
+      ctx.fillStyle = isCompleted ? "#86efac" : isSelected ? "#f5b942" : "#64748b";
       ctx.fillRect(baseX - 11, baseY - 62 + plungerDrop, 22, 7);
 
-      // Label
-      ctx.fillStyle = isTarget ? "#fef08a" : "#cbd5e1";
+      // Label + state glyph
+      ctx.fillStyle = isCompleted ? "#86efac" : isSelected ? "#fef08a" : "#cbd5e1";
       ctx.font = "bold 12px Segoe UI, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText(s.label, baseX, baseY - 70);
+      ctx.fillText(isCompleted ? `${s.label} ✓` : s.label, baseX, baseY - 70);
 
-      // Rhythmic beat ring for target solenoid
-      if (isTarget && state.running) {
+      // Rhythmic beat ring for selected solenoid
+      if (isSelected && state.running) {
         const ringR = 20 + (1 - Math.abs(state.beatPhase - 0.5) * 2) * 24;
         const onBeat = Math.abs(state.beatPhase - 0.5) < 0.26;
         ctx.strokeStyle = onBeat ? "#4ade80" : "rgba(245, 185, 66, 0.7)";
