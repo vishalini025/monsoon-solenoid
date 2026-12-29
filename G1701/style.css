@@ -223,6 +223,18 @@ kbd {
   transition: transform 120ms ease, filter 120ms ease;
 }
 
+.overlay-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.next-btn {
+  background: linear-gradient(135deg, #38bdf8 0%, #4ade80 100%);
+}
+
 .start-btn:hover {
   transform: translateY(-1px);
   filter: brightness(1.06);

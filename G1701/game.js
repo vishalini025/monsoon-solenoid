@@ -5,6 +5,7 @@
   const ctx = canvas.getContext("2d");
 
   const startBtn = document.getElementById("startBtn");
+  const nextBtn = document.getElementById("nextBtn");
   const retryBtn = document.getElementById("retryBtn");
   const ptrCoords = document.getElementById("ptrCoords");
   const overlay = document.getElementById("overlay");
@@ -149,35 +150,80 @@
     keys[e.code] = false;
   });
 
-  // World layout: hillside paddy terraces (solid stone ledges)
-  const terraces = [
-    // Bottom valley floor
-    { x: 0, y: 492, w: W, h: 48, kind: "floor" },
-    // Lower terrace (left & right)
-    { x: 40, y: 388, w: 230, h: 24, kind: "terrace" },
-    { x: 690, y: 388, w: 230, h: 24, kind: "terrace" },
-    // Mid terrace (center)
-    { x: 350, y: 292, w: 260, h: 24, kind: "terrace" },
-    // Upper terrace (left & right)
-    { x: 75, y: 196, w: 220, h: 24, kind: "terrace" },
-    { x: 665, y: 196, w: 220, h: 24, kind: "terrace" },
-  ];
+  // Separate Level 1 & Level 2 configurations
+  const LEVEL_CONFIGS = {
+    1: {
+      name: "Level 1 — Guided Starter",
+      goalSteps: 4,
+      beatSpeed: 0.85,
+      runoffActive: false,
+      startPlayer: { x: 466, y: 440 },
+      terraces: [
+        { x: 0, y: 492, w: W, h: 48, kind: "floor" },
+        { x: 40, y: 388, w: 230, h: 24, kind: "terrace" },
+        { x: 690, y: 388, w: 230, h: 24, kind: "terrace" },
+        { x: 350, y: 292, w: 260, h: 24, kind: "terrace" },
+        { x: 75, y: 196, w: 220, h: 24, kind: "terrace" },
+        { x: 665, y: 196, w: 220, h: 24, kind: "terrace" },
+      ],
+      conveyors: [
+        { id: 0, x: 270, y: 388, w: 420, h: 18, shape: "rect", dir: 1, scroll: 0, flash: 0, state: "idle", reset: { dir: 1, scroll: 0, flash: 0, state: "idle" } },
+        { id: 1, x: 180, y: 292, w: 170, h: 18, shape: "rect", dir: -1, scroll: 0, flash: 0, state: "idle", reset: { dir: -1, scroll: 0, flash: 0, state: "idle" } },
+        { id: 2, x: 610, y: 292, w: 170, h: 18, shape: "rect", dir: 1, scroll: 0, flash: 0, state: "idle", reset: { dir: 1, scroll: 0, flash: 0, state: "idle" } },
+        { id: 3, x: 295, y: 196, w: 370, h: 18, shape: "rect", dir: -1, scroll: 0, flash: 0, state: "idle", reset: { dir: -1, scroll: 0, flash: 0, state: "idle" } },
+      ],
+      solenoids: [
+        { id: 0, label: "S1", x: 145, y: 388, w: 48, h: 62, shape: "coil", adj: [0, 1], plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "selected", reset: { plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "selected" } },
+        { id: 1, label: "S2", x: 805, y: 388, w: 48, h: 62, shape: "coil", adj: [0, 2], plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "idle", reset: { plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "idle" } },
+        { id: 2, label: "S3", x: 480, y: 292, w: 48, h: 62, shape: "coil", adj: [1, 2, 3], plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "idle", reset: { plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "idle" } },
+        { id: 3, label: "S4", x: 185, y: 196, w: 48, h: 62, shape: "coil", adj: [1, 3], plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "idle", reset: { plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "idle" } },
+      ],
+    },
+    2: {
+      name: "Level 2 — Multi-Node Surge",
+      goalSteps: 6,
+      beatSpeed: 1.15,
+      runoffActive: true,
+      startPlayer: { x: 466, y: 254 },
+      terraces: [
+        { x: 0, y: 492, w: W, h: 48, kind: "floor" },
+        { x: 25, y: 404, w: 190, h: 24, kind: "terrace" },
+        { x: 385, y: 404, w: 190, h: 24, kind: "terrace" },
+        { x: 745, y: 404, w: 190, h: 24, kind: "terrace" },
+        { x: 165, y: 300, w: 210, h: 24, kind: "terrace" },
+        { x: 585, y: 300, w: 210, h: 24, kind: "terrace" },
+        { x: 345, y: 196, w: 270, h: 24, kind: "terrace" },
+        { x: 40, y: 186, w: 160, h: 24, kind: "terrace" },
+        { x: 760, y: 186, w: 160, h: 24, kind: "terrace" },
+      ],
+      conveyors: [
+        { id: 0, x: 215, y: 404, w: 170, h: 18, shape: "rect", dir: 1, scroll: 0, flash: 0, state: "idle", reset: { dir: 1, scroll: 0, flash: 0, state: "idle" } },
+        { id: 1, x: 575, y: 404, w: 170, h: 18, shape: "rect", dir: -1, scroll: 0, flash: 0, state: "idle", reset: { dir: -1, scroll: 0, flash: 0, state: "idle" } },
+        { id: 2, x: 375, y: 300, w: 210, h: 18, shape: "rect", dir: 1, scroll: 0, flash: 0, state: "idle", reset: { dir: 1, scroll: 0, flash: 0, state: "idle" } },
+        { id: 3, x: 200, y: 196, w: 145, h: 18, shape: "rect", dir: -1, scroll: 0, flash: 0, state: "idle", reset: { dir: -1, scroll: 0, flash: 0, state: "idle" } },
+        { id: 4, x: 615, y: 196, w: 145, h: 18, shape: "rect", dir: 1, scroll: 0, flash: 0, state: "idle", reset: { dir: 1, scroll: 0, flash: 0, state: "idle" } },
+      ],
+      solenoids: [
+        { id: 0, label: "S1", x: 120, y: 404, w: 48, h: 62, shape: "coil", adj: [0, 3], plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "selected", reset: { plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "selected" } },
+        { id: 1, label: "S2", x: 840, y: 404, w: 48, h: 62, shape: "coil", adj: [1, 4], plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "idle", reset: { plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "idle" } },
+        { id: 2, label: "S3", x: 270, y: 300, w: 48, h: 62, shape: "coil", adj: [0, 2], plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "idle", reset: { plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "idle" } },
+        { id: 3, label: "S4", x: 690, y: 300, w: 48, h: 62, shape: "coil", adj: [1, 2], plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "idle", reset: { plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "idle" } },
+        { id: 4, label: "S5", x: 480, y: 196, w: 48, h: 62, shape: "coil", adj: [2, 3, 4], plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "idle", reset: { plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "idle" } },
+      ],
+    },
+  };
 
-  // Conveyors connecting adjacent terraces (position, shape, state, reset)
-  const conveyors = [
-    { id: 0, x: 270, y: 388, w: 420, h: 18, shape: "rect", dir: 1, scroll: 0, flash: 0, state: "idle", reset: { dir: 1, scroll: 0, flash: 0, state: "idle" } },
-    { id: 1, x: 180, y: 292, w: 170, h: 18, shape: "rect", dir: -1, scroll: 0, flash: 0, state: "idle", reset: { dir: -1, scroll: 0, flash: 0, state: "idle" } },
-    { id: 2, x: 610, y: 292, w: 170, h: 18, shape: "rect", dir: 1, scroll: 0, flash: 0, state: "idle", reset: { dir: 1, scroll: 0, flash: 0, state: "idle" } },
-    { id: 3, x: 295, y: 196, w: 370, h: 18, shape: "rect", dir: -1, scroll: 0, flash: 0, state: "idle", reset: { dir: -1, scroll: 0, flash: 0, state: "idle" } },
-  ];
+  let terraces = LEVEL_CONFIGS[1].terraces.map((t) => ({ ...t }));
+  let conveyors = LEVEL_CONFIGS[1].conveyors.map((c) => ({ ...c, reset: { ...c.reset } }));
+  let solenoids = LEVEL_CONFIGS[1].solenoids.map((s) => ({ ...s, adj: [...s.adj], reset: { ...s.reset } }));
 
-  // 4 Solenoid mechanisms with magnetic plungers & pin-locks (position, shape, state, reset)
-  const solenoids = [
-    { id: 0, label: "S1", x: 145, y: 388, w: 48, h: 62, shape: "coil", adj: [0, 1], plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "selected", reset: { plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "selected" } },
-    { id: 1, label: "S2", x: 805, y: 388, w: 48, h: 62, shape: "coil", adj: [0, 2], plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "idle", reset: { plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "idle" } },
-    { id: 2, label: "S3", x: 480, y: 292, w: 48, h: 62, shape: "coil", adj: [1, 2, 3], plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "idle", reset: { plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "idle" } },
-    { id: 3, label: "S4", x: 185, y: 196, w: 48, h: 62, shape: "coil", adj: [1, 3], plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "idle", reset: { plunger: 0, springBack: 0, lockFlash: 0, cooldown: 0, state: "idle" } },
-  ];
+  function loadLevelLayout(levelNum) {
+    const cfg = LEVEL_CONFIGS[levelNum] || LEVEL_CONFIGS[1];
+    terraces = cfg.terraces.map((t) => ({ ...t }));
+    conveyors = cfg.conveyors.map((c) => ({ ...c, reset: { ...c.reset } }));
+    solenoids = cfg.solenoids.map((s) => ({ ...s, adj: [...s.adj], reset: { ...s.reset } }));
+    return cfg;
+  }
 
   function resetInteractiveParts() {
     for (const c of conveyors) {
@@ -261,33 +307,39 @@
     firstHintDone: false,
     elapsed: 0,
     hudFrozen: false,
+    level: 1,
+    goalSteps: 4,
   };
 
-  function resetGame() {
+  function resetGame(levelNum = state.level) {
+    const cfg = loadLevelLayout(levelNum);
+    clearHeldInput();
+    state.level = levelNum;
+    state.goalSteps = cfg.goalSteps;
     state.running = true;
     state.gameOver = false;
     state.score = 0;
     state.combo = 1;
     state.activations = 0;
-    state.wave = 1;
+    state.wave = levelNum;
     state.hearts = 3;
     state.targetId = 0;
     state.sequenceStep = 0;
     state.beatPhase = 0;
-    state.beatSpeed = 0.85;
-    state.runoffTimer = 2.4;
-    state.runoffLevel = 0.04;
+    state.beatSpeed = cfg.beatSpeed;
+    state.runoffTimer = cfg.runoffActive ? 1.5 : 2.4;
+    state.runoffLevel = cfg.runoffActive ? 0.12 : 0.04;
     state.floodBalls = [];
-    state.bannerText = "STARTER: PULSE S1";
+    state.bannerText = levelNum === 1 ? "STARTER: PULSE S1" : "LEVEL 2: MULTI-NODE SURGE!";
     state.bannerTimer = 1.6;
     state.shake = 0;
-    state.starterStage = true;
-    state.firstHintDone = false;
+    state.starterStage = !cfg.runoffActive;
+    state.firstHintDone = levelNum > 1;
     state.elapsed = 0;
     state.hudFrozen = false;
 
-    player.x = 466;
-    player.y = 440;
+    player.x = cfg.startPlayer.x;
+    player.y = cfg.startPlayer.y;
     player.vx = 0;
     player.vy = 0;
     player.onGround = false;
@@ -297,9 +349,12 @@
 
     resetInteractiveParts();
 
+    if (nextBtn) nextBtn.hidden = true;
     particles.length = 0;
     updateHUD();
-    statusText.textContent = "Pulse the glowing brass solenoid (E / S / ↓) to lock the sluice.";
+    statusText.textContent = levelNum === 1
+      ? "Level 1: Pulse the glowing brass solenoid (E / S / ↓ or Click) on the beat."
+      : "Level 2: Actuate 6 multi-node pin-locks while dodging overflowing monsoon runoff!";
   }
 
   function updateHUD() {
@@ -307,9 +362,7 @@
     scoreVal.textContent = String(state.score);
     comboVal.textContent = `x${state.combo}`;
     if (goalVal) {
-      goalVal.textContent = state.starterStage
-        ? `${Math.min(4, state.sequenceStep)} / 4`
-        : `${state.sequenceStep} ✓`;
+      goalVal.textContent = `${Math.min(state.goalSteps, state.sequenceStep)} / ${state.goalSteps}`;
     }
     if (timeVal) {
       timeVal.textContent = `${state.elapsed.toFixed(1)}s`;
@@ -448,7 +501,7 @@
         statusText.textContent = `Pin-lock actuated! ${3 - (state.activations % 3)} pulse(s) until conveyor flip.`;
       }
 
-      if (state.starterStage && state.sequenceStep >= 4) {
+      if (state.sequenceStep >= state.goalSteps) {
         updateHUD();
         winLevel1();
         return;
@@ -510,14 +563,21 @@
     clearHeldInput();
     playTone(523, 0.14, "triangle", 0.09, 659);
     playTone(659, 0.2, "triangle", 0.09, 784);
-    overlayTitle.textContent = "Level 1 Cleared!";
-    overlayDesc.innerHTML =
-      `You actuated all <strong>4</strong> terrace-sluice pin-locks on the beat.<br/>` +
-      `Score: <strong>${state.score}</strong> · Time: <strong>${state.elapsed.toFixed(1)}s</strong>.<br/>` +
-      `Press <strong>R</strong> or click <strong>Retry</strong> to replay.`;
+    const hasNext = Boolean(LEVEL_CONFIGS[state.level + 1]);
+    overlayTitle.textContent = hasNext ? `Level ${state.level} Cleared!` : "All Sluices Cleared!";
+    overlayDesc.innerHTML = hasNext
+      ? `You actuated all <strong>${state.goalSteps}</strong> terrace-sluice pin-locks on the beat.<br/>` +
+        `Score: <strong>${state.score}</strong> · Time: <strong>${state.elapsed.toFixed(1)}s</strong>.<br/>` +
+        `Click <strong>Next Level</strong> for the multi-node monsoon surge!`
+      : `You mastered both hillside paddy sluice stages!<br/>` +
+        `Score: <strong>${state.score}</strong> · Time: <strong>${state.elapsed.toFixed(1)}s</strong>.<br/>` +
+        `Press <strong>R</strong> or click <strong>Retry</strong> to replay Level ${state.level}.`;
     startBtn.textContent = "Retry";
+    if (nextBtn) nextBtn.hidden = !hasNext;
     overlay.classList.add("visible");
-    statusText.textContent = "Level 1 complete! Press R or click Retry for a clean reset.";
+    statusText.textContent = hasNext
+      ? `Level ${state.level} complete! Click Next Level or press R to replay.`
+      : "Level 2 complete! Press R or click Retry to replay.";
   }
 
   function endGame(reason = "Overflowing monsoon runoff broke through your guard.") {
@@ -1095,13 +1155,21 @@
   startBtn.addEventListener("click", () => {
     ensureAudio();
     overlay.classList.remove("visible");
-    resetGame();
+    resetGame(state.level);
   });
+
+  if (nextBtn) {
+    nextBtn.addEventListener("click", () => {
+      ensureAudio();
+      overlay.classList.remove("visible");
+      resetGame(state.level + 1);
+    });
+  }
 
   retryBtn.addEventListener("click", () => {
     ensureAudio();
     overlay.classList.remove("visible");
-    resetGame();
+    resetGame(state.level);
   });
 
   // Expose logical canvas metrics & interaction helpers for verification
