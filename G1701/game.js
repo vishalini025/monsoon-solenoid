@@ -150,6 +150,20 @@
     keys[e.code] = false;
   });
 
+  // Level 2-only constraints stored separately from the base Level 1 rules
+  const LEVEL_2_CONSTRAINTS = {
+    reverseEveryN: 3,
+    runoffEnabled: true,
+    runoffInterval: 1.8,
+    maxSameSpotPulses: 2,
+  };
+
+  function getActiveConstraints(levelNum) {
+    return levelNum === 2
+      ? LEVEL_2_CONSTRAINTS
+      : { reverseEveryN: 3, runoffEnabled: false, runoffInterval: Infinity, maxSameSpotPulses: Infinity };
+  }
+
   // Separate Level 1 & Level 2 configurations
   const LEVEL_CONFIGS = {
     1: {
@@ -482,8 +496,9 @@
       playTone(587, 0.14, "triangle", 0.09, 880);
       spawnParticles(closest.x, closest.y - 36, "#4ade80", 18, 180);
 
-      // Every third activation reverses adjacent conveyor directions
-      if (state.activations % 3 === 0) {
+      // Every Nth activation reverses adjacent conveyor directions (Level 2 constraint)
+      const activeConstraints = getActiveConstraints(state.level);
+      if (state.activations % activeConstraints.reverseEveryN === 0) {
         for (const cid of closest.adj) {
           const conv = conveyors.find((c) => c.id === cid);
           if (conv) {
@@ -725,12 +740,13 @@
       tryPulseSolenoid();
     }
 
-    // Runoff spawner (kept inactive during the calm guided starter stage)
-    if (!state.starterStage) {
+    // Runoff spawner (uses Level 2-only constraint; inactive in Level 1)
+    const activeConstraints = getActiveConstraints(state.level);
+    if (activeConstraints.runoffEnabled && !state.starterStage) {
       state.runoffTimer -= dt;
       if (state.runoffTimer <= 0) {
         spawnRunoff();
-        state.runoffTimer = Math.max(1.15, 2.8 - state.wave * 0.22);
+        state.runoffTimer = Math.max(1.1, activeConstraints.runoffInterval - state.wave * 0.12);
       }
     }
 
