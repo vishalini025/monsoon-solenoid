@@ -196,8 +196,16 @@
     2: {
       name: "Level 2 — Multi-Node Surge",
       goalSteps: 6,
-      beatSpeed: 1.15,
+      beatSpeed: 1.08,
       runoffActive: true,
+      tuning: {
+        beatWindow: 0.28,
+        warningDur: 1.5,
+        activeDur: 2.0,
+        recoveryDur: 2.2,
+        runoffSpeedBase: 112,
+        maxRunoffBalls: 4,
+      },
       startPlayer: { x: 466, y: 254 },
       terraces: [
         { x: 0, y: 492, w: W, h: 48, kind: "floor" },
@@ -375,6 +383,17 @@
     player.coyote = 0;
 
     resetInteractiveParts();
+    if (cfg.tuning) {
+      state.hazard.warningDur = cfg.tuning.warningDur;
+      state.hazard.activeDur = cfg.tuning.activeDur;
+      state.hazard.recoveryDur = cfg.tuning.recoveryDur;
+      state.hazard.reset.timer = cfg.tuning.recoveryDur;
+    } else {
+      state.hazard.warningDur = 1.4;
+      state.hazard.activeDur = 2.2;
+      state.hazard.recoveryDur = 2.0;
+      state.hazard.reset.timer = 2.0;
+    }
     resetHazard();
 
     if (nextBtn) nextBtn.hidden = true;
@@ -555,9 +574,13 @@
   }
 
   function spawnRunoff() {
+    const cfg = LEVEL_CONFIGS[state.level];
+    const maxBalls = cfg && cfg.tuning ? cfg.tuning.maxRunoffBalls : 6;
+    if (state.floodBalls.length >= maxBalls) return;
+    const baseSpeed = cfg && cfg.tuning ? cfg.tuning.runoffSpeedBase : 105;
     const side = Math.random() < 0.5 ? 0 : 1;
     const startX = side === 0 ? 35 : W - 35;
-    const vx = (side === 0 ? 1 : -1) * (105 + state.wave * 18 + Math.random() * 35);
+    const vx = (side === 0 ? 1 : -1) * (baseSpeed + state.wave * 14 + Math.random() * 28);
     state.floodBalls.push({
       x: startX,
       y: 120 + Math.floor(Math.random() * 3) * 96,
