@@ -323,7 +323,20 @@
     hudFrozen: false,
     level: 1,
     goalSteps: 4,
+    hazard: {
+      phase: "recovery", // "warning" | "active" | "recovery"
+      timer: 2.0,
+      warningDur: 1.4,
+      activeDur: 2.2,
+      recoveryDur: 2.0,
+      reset: { phase: "recovery", timer: 2.0 },
+    },
   };
+
+  function resetHazard() {
+    state.hazard.phase = state.hazard.reset.phase;
+    state.hazard.timer = state.hazard.reset.timer;
+  }
 
   function resetGame(levelNum = state.level) {
     const cfg = loadLevelLayout(levelNum);
@@ -362,6 +375,7 @@
     player.coyote = 0;
 
     resetInteractiveParts();
+    resetHazard();
 
     if (nextBtn) nextBtn.hidden = true;
     particles.length = 0;
@@ -740,13 +754,31 @@
       tryPulseSolenoid();
     }
 
-    // Runoff spawner (uses Level 2-only constraint; inactive in Level 1)
+    // Level 2 runoff hazard cycle: recovery -> warning -> active -> recovery
     const activeConstraints = getActiveConstraints(state.level);
     if (activeConstraints.runoffEnabled && !state.starterStage) {
-      state.runoffTimer -= dt;
-      if (state.runoffTimer <= 0) {
-        spawnRunoff();
-        state.runoffTimer = Math.max(1.1, activeConstraints.runoffInterval - state.wave * 0.12);
+      const h = state.hazard;
+      h.timer -= dt;
+      if (h.timer <= 0) {
+        if (h.phase === "recovery") {
+          h.phase = "warning";
+          h.timer = h.warningDur;
+          showBanner("RUNOFF WARNING!", 1.2);
+        } else if (h.phase === "warning") {
+          h.phase = "active";
+          h.timer = h.activeDur;
+          spawnRunoff();
+        } else {
+          h.phase = "recovery";
+          h.timer = h.recoveryDur;
+        }
+      }
+      if (h.phase === "active") {
+        state.runoffTimer -= dt;
+        if (state.runoffTimer <= 0) {
+          spawnRunoff();
+          state.runoffTimer = Math.max(0.85, activeConstraints.runoffInterval - state.wave * 0.12);
+        }
       }
     }
 
@@ -984,6 +1016,34 @@
   }
 
   function drawRunoff() {
+    // Level 2 visible warning / active / recovery band across the sluice stage
+    if (!state.starterStage) {
+      const h = state.hazard;
+      if (h.phase === "warning") {
+        const blink = 0.25 + 0.2 * Math.sin(state.time * 16);
+        ctx.fillStyle = `rgba(245, 185, 66, ${blink})`;
+        ctx.fillRect(0, 128, W, 22);
+        ctx.fillStyle = "#fef08a";
+        ctx.font = "bold 12px Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("⚠ RUNOFF SURGE WARNING — REPOSITION!", W / 2, 143);
+      } else if (h.phase === "active") {
+        ctx.fillStyle = "rgba(56, 189, 248, 0.28)";
+        ctx.fillRect(0, 128, W, 22);
+        ctx.fillStyle = "#e0f2fe";
+        ctx.font = "bold 12px Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("RUNOFF SURGE ACTIVE", W / 2, 143);
+      } else {
+        ctx.fillStyle = "rgba(74, 222, 128, 0.14)";
+        ctx.fillRect(0, 128, W, 18);
+        ctx.fillStyle = "#bbf7d0";
+        ctx.font = "bold 11px Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("RECOVERY WINDOW", W / 2, 141);
+      }
+    }
+
     // Rising monsoon water on valley floor
     const waterH = 12 + state.runoffLevel * 44;
     const waterY = H - waterH;
